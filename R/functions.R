@@ -1,17 +1,55 @@
 #' Sample Size Calculation for Closed Cohort Studies
 #' 
-#' Calculates the required sample size for multivariable analysis of associated
-#' factors in closed cohort studies. Uses the events per variable (EPV) method
-#' appropriate for Poisson regression with robust variance estimating risk 
-#' ratios (RR).
-#' 
-#' @param k Number of independent variables to include in the multivariable model
+#' Plans an expected event-count target for closed cohorts with a binary
+#' outcome using an events-per-predictor-parameter heuristic. Modified Poisson
+#' regression with robust variance may be used to estimate risk ratios; the
+#' calculator does not fit that model or establish a sufficient EPV for it.
+#'
+#' @param k Number of predictor coefficients, excluding the intercept
 #' @param incidence Expected cumulative incidence of the outcome (proportion between 0 and 1)
-#' @param EPV Events per variable (recommended 20-50)
+#' @param EPV Chosen events-per-predictor-parameter target. Default is 20,
+#'   an operational planning criterion, not a universal threshold
 #' @param scenarios Logical. If TRUE, calculates sample sizes for multiple 
 #'   EPV values (10, 20, 30, 40, 50)
 #' @param language Language for messages: 'en' (English) or 'es' (Spanish). Default is 'en'
-#' @return List or data.frame with results
+#' @return List or data.frame with results. For single calculations,
+#'   n_parameters is k; n_variables is retained as a compatibility alias
+#' @details
+#' The conventional abbreviation EPV is retained, but its denominator is the
+#' number of predictor coefficients, excluding the intercept. A categorical
+#' predictor with c levels contributes c-1 coefficients when indicator coded.
+#' A single linear or prespecified transformed continuous term contributes one;
+#' polynomial, spline basis and interaction terms contribute their respective
+#' coefficients. Users specify k from the planned model matrix; the calculator
+#' does not construct the matrix. Use the same counting convention in VerifyEPV().
+#'
+#' EPV=20 is the default planning choice, not a universal adequacy threshold.
+#' The output satisfies an expected event-count criterion; no model is fitted
+#' and stability, precision, confidence-interval coverage and model assumptions
+#' are not assessed. The formulas do not adjust for overdispersion, clustering,
+#' collinearity or uncertainty in outcome frequency.
+#'
+#' The output denotes the required analytical sample. If complete-case analysis
+#' is planned, an anticipated exclusion proportion m may be allowed for using
+#' ceiling(n/(1-m)), assuming the event proportion among analyzable participants
+#' matches the planning input. Account jointly for missingness and other losses
+#' without double counting. This inflation does not correct selection bias or
+#' quantify the information retained by multiple imputation. VerifyEPV() uses
+#' events in the analytical sample and its predictor-parameter count.
+#'
+#' Specify probabilities on a 0-1 scale, for example 0.75 for 75 percent.
+#' Use comparable populations and outcome definitions; cumulative incidence
+#' and observed survival event proportions must match the observation horizon.
+#' Without reliable estimates, document plausible values and repeat calls across
+#' that range. scenarios=TRUE varies EPV, not the outcome frequency.
+#'
+#' Model-specific assumptions still require separate assessment, including
+#' proportional hazards and censoring assumptions for Cox analyses. Recruitment
+#' feasibility should be evaluated separately from statistical adequacy.
+#' @references
+#' van Smeden M, et al. (2016). No rationale for 1 variable per 10 events
+#' criterion for binary logistic regression analysis. BMC Medical Research
+#' Methodology 16:163. doi:10.1186/s12874-016-0267-3.
 #' @export
 #' @examples
 #' # Cohort to study myocardial infarction incidence (5%)
@@ -22,6 +60,9 @@
 #' 
 #' # View multiple scenarios
 #' SampleClosedCohort(k = 10, incidence = 0.05, scenarios = TRUE)
+#'
+#' # Age, binary sex and four-level education require five coefficients.
+#' SampleClosedCohort(k = 5, incidence = 0.08, EPV = 20)
 SampleClosedCohort <- function(k, incidence, EPV = 20, scenarios = FALSE, language = 'en') {
   
   if (!language %in% c('en', 'es')) {
@@ -30,8 +71,8 @@ SampleClosedCohort <- function(k, incidence, EPV = 20, scenarios = FALSE, langua
   
   if (missing(k)) {
     stop(ifelse(language == 'es',
-                'Debe especificar k (numero de variables)',
-                'You must specify k (number of variables)'))
+                'Debe especificar k (numero de parametros predictores sin intercepto)',
+                'You must specify k (number of predictor parameters excluding the intercept)'))
   }
   if (missing(incidence)) {
     stop(ifelse(language == 'es',
@@ -64,26 +105,26 @@ SampleClosedCohort <- function(k, incidence, EPV = 20, scenarios = FALSE, langua
     
     if (language == 'es') {
       names(res) <- c('EPV', 'eventos_necesarios', 'n_total')
-      cat('\nESCENARIOS DE TAMAÑO MUESTRAL - COHORTE CERRADA\n')
-      cat('Variables (k):', k, '\n')
+      cat('\nESCENARIOS DE TAMA\u00d1O MUESTRAL - COHORTE CERRADA\n')
+      cat('Parametros predictores (k, sin intercepto):', k, '\n')
       cat('Incidencia esperada:', incidence*100, '%\n\n')
       print(res, row.names = FALSE)
-      cat('\nRecomendacion: EPV >= 20\n\n')
+      cat('\nCriterio predeterminado: EPV = 20; no garantiza estabilidad\n\n')
     } else {
       names(res) <- c('EPV', 'events_needed', 'n_total')
       cat('\nSAMPLE SIZE SCENARIOS - CLOSED COHORT\n')
-      cat('Variables (k):', k, '\n')
+      cat('Predictor parameters (k, excluding intercept):', k, '\n')
       cat('Expected incidence:', incidence*100, '%\n\n')
       print(res, row.names = FALSE)
-      cat('\nRecommendation: EPV >= 20\n\n')
+      cat('\nDefault planning criterion: EPV = 20; no guarantee of stability\n\n')
     }
     return(invisible(res))
   }
   
   if (EPV < 10) {
     warning(ifelse(language == 'es',
-                   'EPV < 10 muy bajo. Se recomienda EPV >= 20',
-                   'EPV < 10 very low. EPV >= 20 is recommended'))
+                   'EPV elegido < 10; evaluar precision y supuestos por separado',
+                   'Chosen EPV < 10; assess precision and assumptions separately'))
   }
   
   events_needed <- k * EPV
@@ -106,55 +147,48 @@ SampleClosedCohort <- function(k, incidence, EPV = 20, scenarios = FALSE, langua
     n_with_event = n_with_event,
     n_without_event = n_without_event,
     n_total = n_total,
-    language = language
+    language = language,
+    n_parameters = k
   )
   class(resultados) <- c('SampleClosedCohort', 'list')
   
   if (language == 'es') {
-    cat('\n=== TAMAÑO MUESTRAL - COHORTE CERRADA ===\n')
+    cat('\n=== TAMA\u00d1O MUESTRAL - COHORTE CERRADA ===\n')
     cat('Modelo: Regresion de Poisson con varianza robusta (RR)\n')
-    cat('Variables (k):', k, '\n')
+    cat('Parametros predictores (k, sin intercepto):', k, '\n')
     cat('EPV:', EPV, '\n')
     cat('Incidencia esperada:', incidence*100, '%\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Eventos necesarios:', events_needed, '\n')
     cat('Personas sin evento esperadas:', n_without_event, '\n')
-    cat('\n>>> TAMAÑO TOTAL:', n_total, '<<<\n\n')
+    cat('\n>>> TAMA\u00d1O TOTAL:', n_total, '<<<\n\n')
     
-    if (EPV < 20) {
-      cat('⚠️  ADVERTENCIA: EPV < 20 puede comprometer validez\n\n')
-    } else if (EPV >= 50) {
-      cat('✓ Excelente: EPV >= 50 proporciona estimaciones muy robustas\n\n')
-    }
+    cat('EPV es un criterio de conteo de eventos; no garantiza precision ni estabilidad del modelo.\n\n')
     
     if (incidence < 0.05) {
-      cat('ℹ️  Nota: Incidencia baja (<5%). Considere diseño caso-control\n')
+      cat('\u2139\ufe0f  Nota: Incidencia baja (<5%). Considere dise\u00f1o caso-control\n')
       cat('   para mayor eficiencia en tiempo y costo\n\n')
     } else if (incidence > 0.20) {
-      cat('ℹ️  Nota: Incidencia alta (>20%). El RR y OR seran similares\n\n')
+      cat('\u2139\ufe0f  Nota: Incidencia alta (>20%). El RR y OR seran similares\n\n')
     }
   } else {
     cat('\n=== SAMPLE SIZE - CLOSED COHORT ===\n')
     cat('Model: Poisson regression with robust variance (RR)\n')
-    cat('Variables (k):', k, '\n')
+    cat('Predictor parameters (k, excluding intercept):', k, '\n')
     cat('EPV:', EPV, '\n')
     cat('Expected incidence:', incidence*100, '%\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Events needed:', events_needed, '\n')
     cat('People without event expected:', n_without_event, '\n')
     cat('\n>>> TOTAL SIZE:', n_total, '<<<\n\n')
     
-    if (EPV < 20) {
-      cat('⚠️  WARNING: EPV < 20 may compromise validity\n\n')
-    } else if (EPV >= 50) {
-      cat('✓ Excellent: EPV >= 50 provides very robust estimates\n\n')
-    }
+    cat('EPV is an event-count planning criterion; it does not guarantee precision or model stability.\n\n')
     
     if (incidence < 0.05) {
-      cat('ℹ️  Note: Low incidence (<5%). Consider case-control design\n')
+      cat('\u2139\ufe0f  Note: Low incidence (<5%). Consider case-control design\n')
       cat('   for greater efficiency in time and cost\n\n')
     } else if (incidence > 0.20) {
-      cat('ℹ️  Note: High incidence (>20%). RR and OR will be similar\n\n')
+      cat('\u2139\ufe0f  Note: High incidence (>20%). RR and OR will be similar\n\n')
     }
   }
   
@@ -173,6 +207,12 @@ SampleClosedCohort <- function(k, incidence, EPV = 20, scenarios = FALSE, langua
 #' @param follow_up_months Follow-up time in months
 #' @param language Language for messages: 'en' (English) or 'es' (Spanish). Default is 'en'
 #' @return List with logistical requirements
+#' @details
+#' Enter proportions on a 0-1 scale: 75 percent eligibility is 0.75 and
+#' 12 percent refusal or loss is 0.12. Required final counts denote the
+#' analytical target. Account jointly for anticipated incomplete-case
+#' exclusions and other losses without double counting. These logistical
+#' calculations assess resource requirements, not model adequacy.
 #' @export
 ClosedCohortLogistics <- function(n_final,
                                  loss_rate,
@@ -257,14 +297,14 @@ ClosedCohortLogistics <- function(n_final,
   if (language == 'es') {
     cat('\n=== LOGISTICA - COHORTE CERRADA ===\n\n')
     cat('PARAMETROS:\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Tasa de perdida esperada:', loss_rate*100, '%\n')
     cat('Tasa de elegibilidad:', eligibility_rate*100, '%\n')
     cat('Capacidad reclutamiento:', subjects_per_month, 'personas/mes\n')
     cat('Tiempo de seguimiento:', follow_up_months, 'meses\n\n')
     
     cat('REQUERIMIENTOS:\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Cohorte final requerida:', n_final, 'participantes\n')
     cat('Cohorte inicial a reclutar:', n_recruit, 'participantes\n')
     cat('  (ajustado por', loss_rate*100, '% perdida)\n')
@@ -273,34 +313,34 @@ ClosedCohortLogistics <- function(n_final,
     cat('Perdidas esperadas:', n_losses, 'participantes\n\n')
     
     cat('TIEMPO ESTIMADO:\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Reclutamiento:', months_recruitment, 'meses\n')
     cat('Seguimiento:', follow_up_months, 'meses\n')
     cat('\n>>> DURACION TOTAL:', total_months, 'meses (',
-        round(total_months/12, 1), 'años) <<<\n')
-    cat('───────────────────────────────────────\n\n')
+        round(total_months/12, 1), 'a\u00f1os) <<<\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\n')
     
     if (total_months > 60) {
-      cat('⚠️  ADVERTENCIA: Estudio > 5 años. Considere factibilidad\n\n')
+      cat('\u26a0\ufe0f  ADVERTENCIA: Estudio > 5 a\u00f1os. Considere factibilidad\n\n')
     } else if (total_months > 36) {
-      cat('ℹ️  Nota: Estudio > 3 años. Planifique recursos a largo plazo\n\n')
+      cat('\u2139\ufe0f  Nota: Estudio > 3 a\u00f1os. Planifique recursos a largo plazo\n\n')
     }
     
     if (loss_rate > 0.20) {
-      cat('⚠️  ADVERTENCIA: Tasa de perdida alta (>20%)\n')
+      cat('\u26a0\ufe0f  ADVERTENCIA: Tasa de perdida alta (>20%)\n')
       cat('   Implemente estrategias de retencion rigurosas\n\n')
     }
   } else {
     cat('\n=== LOGISTICS - CLOSED COHORT ===\n\n')
     cat('PARAMETERS:\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Expected loss rate:', loss_rate*100, '%\n')
     cat('Eligibility rate:', eligibility_rate*100, '%\n')
     cat('Recruitment capacity:', subjects_per_month, 'people/month\n')
     cat('Follow-up time:', follow_up_months, 'months\n\n')
     
     cat('REQUIREMENTS:\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Final cohort required:', n_final, 'participants\n')
     cat('Initial cohort to recruit:', n_recruit, 'participants\n')
     cat('  (adjusted for', loss_rate*100, '% loss)\n')
@@ -309,21 +349,21 @@ ClosedCohortLogistics <- function(n_final,
     cat('Expected losses:', n_losses, 'participants\n\n')
     
     cat('ESTIMATED TIME:\n')
-    cat('───────────────────────────────────────\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n')
     cat('Recruitment:', months_recruitment, 'months\n')
     cat('Follow-up:', follow_up_months, 'months\n')
     cat('\n>>> TOTAL DURATION:', total_months, 'months (',
         round(total_months/12, 1), 'years) <<<\n')
-    cat('───────────────────────────────────────\n\n')
+    cat('\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\n\n')
     
     if (total_months > 60) {
-      cat('⚠️  WARNING: Study > 5 years. Consider feasibility\n\n')
+      cat('\u26a0\ufe0f  WARNING: Study > 5 years. Consider feasibility\n\n')
     } else if (total_months > 36) {
-      cat('ℹ️  Note: Study > 3 years. Plan for long-term resources\n\n')
+      cat('\u2139\ufe0f  Note: Study > 3 years. Plan for long-term resources\n\n')
     }
     
     if (loss_rate > 0.20) {
-      cat('⚠️  WARNING: High loss rate (>20%)\n')
+      cat('\u26a0\ufe0f  WARNING: High loss rate (>20%)\n')
       cat('   Implement rigorous retention strategies\n\n')
     }
   }
@@ -333,13 +373,22 @@ ClosedCohortLogistics <- function(n_final,
 
 #' Post-Study EPV Verification
 #' 
-#' Verifies if the observed EPV at study completion is adequate
+#' Reports the observed events per predictor parameter without fitting a model
 #' 
 #' @param n_final Final sample obtained
 #' @param n_events Events observed at the end of follow-up
-#' @param k Number of variables in the model
+#' @param k Number of predictor coefficients, excluding the intercept
 #' @param language Language for messages: 'en' (English) or 'es' (Spanish). Default is 'en'
-#' @return List with observed EPV and evaluation
+#' @return List with observed EPV and analytical counts
+#' @details
+#' k is the number of predictor coefficients excluding the intercept, using the
+#' same convention as the initial sample-size calculation. Count c-1 indicator
+#' coefficients for a categorical predictor with c levels and count all
+#' polynomial, spline and interaction coefficients included in the model.
+#' Use events from the analytical sample after the planned missing-data handling.
+#' This function reports the observed event-per-parameter ratio. It does not fit
+#' a regression model or assess stability, precision or model assumptions, and
+#' it does not certify adequacy from a fixed EPV threshold.
 #' @export
 VerifyEPV <- function(n_final, n_events, k, language = 'en') {
   
@@ -359,59 +408,37 @@ VerifyEPV <- function(n_final, n_events, k, language = 'en') {
   }
   if (missing(k)) {
     stop(ifelse(language == 'es',
-                'Especifique k (numero de variables)',
-                'Specify k (number of variables)'))
+                'Especifique k (numero de parametros predictores sin intercepto)',
+                'Specify k (number of predictor parameters excluding the intercept)'))
   }
   
+  if (k <= 0 || k != round(k)) {
+    stop(ifelse(language == 'es',
+                'k debe ser entero positivo (parametros predictores sin intercepto)',
+                'k must be a positive integer (predictor parameters excluding intercept)'))
+  }
+
   EPV_observed <- n_events / k
   observed_incidence <- n_events / n_final
   
   if (language == 'es') {
-    cat('\n=== VERIFICACIÓN EPV POST-ESTUDIO ===\n')
+    cat('\n=== VERIFICACI\u00d3N EPV POST-ESTUDIO ===\n')
     cat('Cohorte final:', n_final, '\n')
     cat('Eventos observados:', n_events, '\n')
-    cat('Variables en modelo:', k, '\n')
+    cat('Parametros predictores en modelo (sin intercepto):', k, '\n')
     cat('Incidencia observada:', round(observed_incidence*100, 2), '%\n')
     cat('\n>>> EPV OBSERVADO:', round(EPV_observed, 2), '<<<\n\n')
     
-    if (EPV_observed < 10) {
-      cat('❌ CRÍTICO: EPV < 10. Resultados muy inestables\n')
-      cat('   Recomendacion: Reducir numero de variables en el modelo\n')
-      cat('   o reportar como limitacion importante del estudio\n\n')
-    } else if (EPV_observed < 20) {
-      cat('⚠️  ADVERTENCIA: EPV < 20. Interpretacion cautelosa requerida\n')
-      cat('   Recomendacion: Realizar analisis de sensibilidad y reportar\n')
-      cat('   como limitacion. Considerar penalizacion (ridge/lasso)\n\n')
-    } else if (EPV_observed >= 20 && EPV_observed < 30) {
-      cat('✓ Aceptable: EPV >= 20\n')
-      cat('  El modelo cumple el minimo recomendado\n\n')
-    } else if (EPV_observed >= 30) {
-      cat('✓✓ Excelente: EPV >= 30\n')
-      cat('   El modelo tiene estimaciones robustas y confiables\n\n')
-    }
+    cat('El EPV observado resume eventos por parametro; no evalua estabilidad, precision ni adecuacion del modelo.\n\n')
   } else {
     cat('\n=== POST-STUDY EPV VERIFICATION ===\n')
     cat('Final cohort:', n_final, '\n')
     cat('Events observed:', n_events, '\n')
-    cat('Variables in model:', k, '\n')
+    cat('Predictor parameters in model (excluding intercept):', k, '\n')
     cat('Observed incidence:', round(observed_incidence*100, 2), '%\n')
     cat('\n>>> OBSERVED EPV:', round(EPV_observed, 2), '<<<\n\n')
     
-    if (EPV_observed < 10) {
-      cat('❌ CRITICAL: EPV < 10. Very unstable results\n')
-      cat('   Recommendation: Reduce number of variables in the model\n')
-      cat('   or report as important study limitation\n\n')
-    } else if (EPV_observed < 20) {
-      cat('⚠️  WARNING: EPV < 20. Cautious interpretation required\n')
-      cat('   Recommendation: Perform sensitivity analysis and report\n')
-      cat('   as limitation. Consider penalization (ridge/lasso)\n\n')
-    } else if (EPV_observed >= 20 && EPV_observed < 30) {
-      cat('✓ Acceptable: EPV >= 20\n')
-      cat('  Model meets minimum recommended\n\n')
-    } else if (EPV_observed >= 30) {
-      cat('✓✓ Excellent: EPV >= 30\n')
-      cat('   Model has robust and reliable estimates\n\n')
-    }
+    cat('Observed EPV summarizes events per parameter; it does not assess stability, precision or model adequacy.\n\n')
   }
   
   return(invisible(list(
@@ -427,7 +454,7 @@ VerifyEPV <- function(n_final, n_events, k, language = 'en') {
 #' @export
 print.SampleClosedCohort <- function(x, ...) {
   if (x$language == 'es') {
-    cat('\nTAMAÑO MUESTRAL TOTAL:', x$n_total, '\n')
+    cat('\nTAMA\u00d1O MUESTRAL TOTAL:', x$n_total, '\n')
     cat('  Con evento:', x$n_with_event, '\n')
     cat('  Sin evento:', x$n_without_event, '\n')
   } else {
